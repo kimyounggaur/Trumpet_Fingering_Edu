@@ -1,4 +1,5 @@
 import { MotionController } from './motion.js';
+import { MirroredRenderer } from './scene-mirrors.js';
 
 export const SCENE_VIEW_BOX = Object.freeze({ x: 0, y: 0, width: 760, height: 460 });
 export const PISTON_TRAVEL = 14;
@@ -359,7 +360,21 @@ export class SceneController {
         options.onRender(snapshot);
       };
     }
-    this.motion = new MotionController(this.renderer, options);
+    // Extra renderers (the optional 3D view) receive the very same snapshots,
+    // so MotionController stays the single owner of timing and easing.
+    this.fanOut = new MirroredRenderer(this.renderer, {
+      onMirrorError: error => console.warn('Scene mirror removed after an error:', error),
+    });
+    this.motion = new MotionController(this.fanOut, options);
+  }
+
+  /** Mirrors anything with render(snapshot); it is brought to the current pose at once. */
+  attachMirror(mirror) {
+    return this.fanOut.attach(mirror, this.motion.snapshot());
+  }
+
+  detachMirror(mirror) {
+    return this.fanOut.detach(mirror);
   }
 
   setFingering(valves, options = {}) {
@@ -394,6 +409,7 @@ export class SceneController {
   }
 
   destroy() {
+    this.fanOut.clear();
     this.motion.destroy();
   }
 }

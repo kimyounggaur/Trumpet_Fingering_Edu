@@ -144,6 +144,8 @@ export class AppUI {
   constructor(doc = document) {
     this.document = doc;
     this.valveOverlayLayout = null;
+    this.valveOverlayProvider = null;
+    this.onSceneText = null;
     this.elements = Object.freeze({
       root: doc.querySelector('#app-root'),
       categoryBadge: doc.querySelector('#category-badge'),
@@ -283,6 +285,10 @@ export class AppUI {
     setText(this.elements.sceneCaption, presentation.prompt ?? MODE_HELP[state.mode]);
     setText(this.elements.sceneTitle, presentation.svgTitle ?? '트럼펫 운지 장면');
     setText(this.elements.sceneDesc, presentation.svgDesc ?? '양손과 트럼펫');
+    this.onSceneText?.(
+      presentation.svgTitle ?? '트럼펫 운지 장면',
+      presentation.svgDesc ?? '양손과 트럼펫',
+    );
   }
 
   renderAlternates(state) {
@@ -392,9 +398,30 @@ export class AppUI {
     }
   }
 
+  /**
+   * Lets another renderer (the 3D view) own the overlay geometry. The provider
+   * returns { centers: {1,2,3: [x, y]}, travel: {1,2,3: [dx, dy]} } in
+   * scene-wrapper pixels, or null to fall back to the SVG valve caps.
+   */
+  setValveOverlayProvider(provider) {
+    this.valveOverlayProvider = typeof provider === 'function' ? provider : null;
+    this.positionValveOverlay();
+  }
+
   positionValveOverlay() {
     if (this.elements.valveOverlay.hidden) {
       this.valveOverlayLayout = null;
+      return;
+    }
+    const external = this.valveOverlayProvider?.();
+    if (external) {
+      this.valveOverlayLayout = { travel: external.travel };
+      for (const button of this.elements.valveOverlay.querySelectorAll('[data-quiz-valve]')) {
+        const [x, y] = external.centers[Number(button.dataset.quizValve)];
+        button.style.left = `${x}px`;
+        button.style.top = `${y}px`;
+      }
+      this.applyValveOverlayProgress(this.currentValveProgress());
       return;
     }
     const svg = this.document.querySelector('#trumpet-scene');
@@ -412,20 +439,30 @@ export class AppUI {
       button.style.left = `${point.x - rect.left}px`;
       button.style.top = `${point.y - rect.top}px`;
     }
+    this.applyValveOverlayProgress(this.currentValveProgress());
+  }
+
+  currentValveProgress() {
     const progress = {};
     for (const number of [1, 2, 3]) {
       progress[number] = Number(this.document.querySelector(`#scene-valve-${number}`)?.dataset.progress) || 0;
     }
-    this.applyValveOverlayProgress(progress);
+    return progress;
   }
 
   applyValveOverlayProgress(progress) {
     if (this.elements.valveOverlay.hidden || !this.valveOverlayLayout) return;
+    const { travel, scaleY } = this.valveOverlayLayout;
     for (const button of this.elements.valveOverlay.querySelectorAll('[data-quiz-valve]')) {
       const valve = Number(button.dataset.quizValve);
       const p = Math.max(0, Math.min(1, Number(progress?.[valve]) || 0));
-      const offset = 14 * this.valveOverlayLayout.scaleY * p;
-      button.style.transform = `translate(-50%, calc(-50% + ${offset}px))`;
+      if (travel) {
+        const [dx, dy] = travel[valve];
+        button.style.transform = `translate(calc(-50% + ${dx * p}px), calc(-50% + ${dy * p}px))`;
+      } else {
+        const offset = 14 * scaleY * p;
+        button.style.transform = `translate(-50%, calc(-50% + ${offset}px))`;
+      }
     }
   }
 }

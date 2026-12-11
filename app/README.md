@@ -4,7 +4,7 @@ B♭ 트럼펫 기보음 F♯3–C6의 운지와 손가락·피스톤 움직임�
 
 ## 실행
 
-최종 배포본 `index.html`을 브라우저에서 직접 열거나 이 폴더를 정적 서버로 제공한다. 앱은 외부 CDN, 웹폰트, 원격 음원을 사용하지 않는다.
+최종 배포본 `index.html`을 브라우저에서 직접 열거나 이 폴더를 정적 서버로 제공한다. 앱은 외부 CDN, 웹폰트, 원격 음원을 사용하지 않는다. 선택 기능인 3D 손 장면은 빌드한 `dist/`를 http(s)로 제공할 때만 동작한다(아래 참고).
 
 ## 개발 명령
 
@@ -13,7 +13,9 @@ npm install
 npm run build
 npm test
 npm run test:e2e
+npm run test:e2e:3d
 npm run validate
+npm run validate:3d
 npm run qa
 ```
 
@@ -37,3 +39,14 @@ npm run qa
 - 음높이: 기보음 또는 B♭ 실음
 
 엔진 구조, 프리셋과 실제 Chrome 신호 검증값은 [AUDIO-ENGINE.md](./AUDIO-ENGINE.md)에 정리되어 있다.
+
+## 3D 손 모션
+
+장면 위의 `3D 손` 버튼을 누르면 2D 장면 대신 3D 손·손가락 장면이 나타난다. 오른손 검지·중지·약지가 1·2·3번 밸브를 누르고, 3번 슬라이드 시연에서는 왼손 약지가 슬라이드를 민다. 2D와 같은 `MotionController` 진행도를 쓰므로 두 장면이 항상 같은 순간에 같은 운지를 보여 준다. 3D는 켰을 때만 파일을 내려받고(약 7.8 MiB), 어떤 이유로든 실패하면 안내 문구와 함께 2D로 돌아온다.
+
+```text
+npm run build
+python3 -m http.server 8080 --directory ../dist
+```
+
+위 주소(`http://localhost:8080/`)에서 확인한다. `file://`로 연 `index.html`에서는 2D만 동작한다. 구조, 메시지 규약, 에셋 계약, 보안 설정, 검증 수치와 알려진 한계는 [HAND-3D.md](./HAND-3D.md)에 정리되어 있다.

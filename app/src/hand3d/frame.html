@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' blob:; img-src 'self' blob: data:; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>3D 손 모션 장면</title>
+<link rel="icon" href="data:,">
+<style>
+html, body { height: 100%; margin: 0; overflow: hidden; background: linear-gradient(135deg, #102a28, #204540); }
+canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: pan-y; }
+#hand3d-note { position: absolute; inset: auto 12px 12px; margin: 0; color: #f7f1e5; font: 700 13px/1.4 system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="hand3d-canvas" role="img" aria-label="트럼펫 밸브를 누르는 오른손과 3번 슬라이드를 미는 왼손의 3D 장면"></canvas>
+<p id="hand3d-note" role="status" hidden></p>
+<script src="hand3d.js" defer></script>
+</body>
+</html>
