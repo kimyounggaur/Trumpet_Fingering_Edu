@@ -50,6 +50,18 @@ export const APP_HTML = String.raw`
         <span><b>1</b> 검지</span><span><b>2</b> 중지</span><span><b>3</b> 약지</span>
       </div>
     </div>
+    <div class="scene-tools" id="scene-tools">
+      <div class="view-toggle" id="view-toggle" role="group" aria-label="장면 보기 방식">
+        <button type="button" data-view="2d" aria-pressed="true">2D 장면</button>
+        <button type="button" data-view="3d" aria-pressed="false" aria-describedby="hand3d-status">3D 손</button>
+      </div>
+      <div class="camera-chips" id="camera-chips" role="group" aria-label="3D 시점" hidden>
+        <button type="button" data-camera="player" aria-pressed="true">연주자</button>
+        <button type="button" data-camera="top" aria-pressed="false">위에서</button>
+        <button type="button" data-camera="side" aria-pressed="false">오른쪽</button>
+        <button type="button" data-camera="left" aria-pressed="false">왼손 쪽</button>
+      </div>
+    </div>
     <div class="scene-wrap" id="scene-wrapper">
       {{SCENE_SVG}}
       <div class="valve-quiz-overlay" id="valve-quiz-overlay" hidden aria-label="밸브 퀴즈 답안">
@@ -61,6 +73,7 @@ export const APP_HTML = String.raw`
         <span aria-hidden="true">?</span>
         <strong>먼저 답을 골라 보세요</strong>
       </div>
+      <p class="hand3d-status" id="hand3d-status" hidden></p>
     </div>
     <p class="scene-caption" id="scene-caption">오른손 검지·중지·약지가 1·2·3번 밸브와 같은 속도로 움직입니다.</p>
   </section>

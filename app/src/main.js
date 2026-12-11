@@ -7,6 +7,7 @@ import {
   quizTargetNote,
   scaleSequence,
 } from './modes.js';
+import { createHand3DView } from './hand3d-view.js';
 import { createSceneController } from './scene.js';
 import {
   addHeldCode,
@@ -150,6 +151,7 @@ const scene = createSceneController(document.querySelector('#trumpet-scene'), {
   motionPreference: initialState.motionPreference,
   onRender: snapshot => ui.applyValveOverlayProgress(snapshot.progress),
 });
+const hand3d = createHand3DView({ document, scene, ui });
 const pointerProvenance = createPointerProvenance(document);
 
 let heldCodes = new Set();
@@ -578,6 +580,10 @@ document.addEventListener('click', event => {
       store.dispatch({ type: 'SET_MODE', payload: { mode } });
       ui.announce(mode === 'learn' ? '배우기 모드입니다.' : '스케일 모드입니다. 다음 숫자를 순서대로 선택하세요.');
     }
+  } else if (button.matches('[data-view]')) {
+    hand3d.setMode(button.dataset.view);
+  } else if (button.matches('[data-camera]')) {
+    hand3d.setCamera(button.dataset.camera);
   } else if (button.matches('[data-quiz-valve]')) {
     toggleQuizValve(Number(button.dataset.quizValve), source);
   } else if (button.dataset.action) {
@@ -679,8 +685,10 @@ resizeObserver?.observe(document.querySelector('#scene-wrapper'));
 window.addEventListener('pagehide', () => {
   cancelDemo({ updateStore: false });
   resizeObserver?.disconnect();
+  hand3d.destroy();
   scene.destroy();
   void audio.dispose();
 }, { once: true });
 
 render(store.getState(), { animate: false });
+hand3d.restore();

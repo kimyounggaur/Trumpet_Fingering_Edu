@@ -7,11 +7,14 @@
     "build": "node scripts/build-single-file.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "node tests/e2e/app.spec.mjs",
+    "test:e2e:3d": "node tests/e2e/hand3d.spec.mjs",
     "validate": "node scripts/validate-app.mjs",
-    "qa": "npm run build && npm test && npm run test:e2e && npm run validate"
+    "validate:3d": "node scripts/validate-hand3d.mjs",
+    "qa": "npm run build && npm test && npm run test:e2e && npm run test:e2e:3d && npm run validate && npm run validate:3d"
   },
   "devDependencies": {
     "esbuild": "0.28.1",
-    "playwright": "1.61.1"
+    "playwright": "1.61.1",
+    "three": "0.181.0"
   }
 }
