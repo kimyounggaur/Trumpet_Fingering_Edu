@@ -34,6 +34,8 @@ const MIME = {
 };
 const MODEL_FILES = ['trumpet_right_hand_web.glb', 'trumpet_left_hand_web.glb'];
 const VIEW_KEY = 'trumpet-fingering-view-v1';
+// What a learner who picked the 2D view on an earlier visit has saved.
+const SAVED_2D = JSON.stringify({ version: 1, mode: '2d', camera: 'player' });
 const VALVE_TRAVEL_MM = 15;
 
 // Degrees of the "낮은 계이름" row and the pose each one must produce.
@@ -49,6 +51,7 @@ const result = {
   browser: null,
   webgl: null,
   silentRun: {},
+  firstVisit: {},
   optIn: {},
   poses: {},
   contact: {},
@@ -213,14 +216,20 @@ async function goToPreset(page, frame, name, from) {
   return frame.evaluate(() => window.__hand3d.view.camera.position.toArray());
 }
 
-async function openThreeD(page) {
-  await page.locator('#view-toggle [data-view="3d"]').click();
+/** Waits until the 3D view is on screen and the frame has published its QA hook. */
+async function settle3D(page) {
   await wait3D(page);
   const frame = frameOf(page);
   assert.ok(frame, 'the 3D frame document is attached');
   // The frame publishes its QA hook before it reports ready.
   await frame.waitForFunction(() => Boolean(window.__hand3d), null, { timeout: 30_000 });
   return frame;
+}
+
+/** Picks 3D with the toggle (a no-op when 3D already opened by itself), then waits for it. */
+async function openThreeD(page) {
+  await page.locator('#view-toggle [data-view="3d"]').click();
+  return settle3D(page);
 }
 
 const pressedAttributes = (page, selector) => page.evaluate(
@@ -244,14 +253,33 @@ const sceneState = page => page.evaluate(() => ({
 
 const distance = (a, b) => Math.hypot(...a.map((value, index) => value - b[index]));
 
-async function failureScenario(browser, origin, label, { route, expected, waitMs = 30_000, viewport }) {
+/** Saves the 2D view before the page loads, like a learner who picked 2D on an earlier visit. */
+async function rememberTwoD(context) {
+  await context.addInitScript(([key, value]) => {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+  }, [VIEW_KEY, SAVED_2D]);
+}
+
+/**
+ * Forces one 3D failure and checks that 2D takes over without losing the saved choice.
+ * On a first visit 3D opens by itself, so most failures show up at startup; `clickThreeD`
+ * is for the cases that only show once the learner asks (no WebGL).
+ */
+async function failureScenario(browser, origin, label, { route, expected, waitMs = 30_000, viewport, savedTwoD = false, clickThreeD = false }) {
   const context = await browser.newContext({ viewport: viewport ?? { width: 1000, height: 800 } });
+  if (savedTwoD) await rememberTwoD(context);
   const page = await context.newPage();
   observe(page, label, { expected });
   if (route) await route(page);
   await page.goto(`${origin}/`);
   await page.locator('#trumpet-scene').waitFor();
-  await page.locator('#view-toggle [data-view="3d"]').click();
+  if (clickThreeD) {
+    // When 3D is not offered at startup, nothing is announced; the message comes when asked.
+    const quiet = await sceneState(page);
+    assert.equal(quiet.status, null, `${label}: nothing is announced at startup`);
+    assert.equal(quiet.iframes, 0, `${label}: no 3D frame is created at startup`);
+    await page.locator('#view-toggle [data-view="3d"]').click();
+  }
   await page.waitForFunction(() => document.querySelector('#hand3d-status')?.classList.contains('is-error'), null, { timeout: waitMs });
   const state = await sceneState(page);
   assert.equal(state.iframes, 0, `${label}: the failed frame is removed`);
@@ -259,7 +287,7 @@ async function failureScenario(browser, origin, label, { route, expected, waitMs
   assert.equal(state.svgVisibility, 'visible', `${label}: the SVG scene is visible`);
   assert.equal(state.chipsHidden, true, `${label}: camera chips are hidden`);
   assert.deepEqual(state.views, { '2d': 'true', '3d': 'false' }, `${label}: toggle returns to 2D`);
-  assert.match(state.stored ?? '', /"mode":"2d"/, `${label}: a failing 3D view is not remembered as the preference`);
+  assert.equal(state.stored, savedTwoD ? SAVED_2D : null, `${label}: a failing 3D view does not change the saved choice`);
   // The 2D scene still works after the failure.
   await page.locator('[data-degree="3"]').click();
   await page.waitForFunction(() => document.querySelector('#trumpet-scene')?.dataset.pose === '110');
@@ -276,7 +304,9 @@ result.browser = browser.version();
 try {
   // WebGL probe: skip (loudly) where the machine cannot draw 3D at all.
   {
+    // Saved 2D keeps the probe from downloading the 3D view it does not need.
     const probeContext = await browser.newContext();
+    await rememberTwoD(probeContext);
     const probe = await probeContext.newPage();
     await probe.goto(`${origin}/`);
     result.webgl = await probe.evaluate(() => {
@@ -292,10 +322,12 @@ try {
     }
   }
 
-  // ---- 1. Nothing 3D is downloaded or shown until the learner asks; no screenshots here.
+  // ---- 1. A learner who saved 2D: nothing 3D is downloaded or run, and the saved choice stays as it was.
   {
     hits.length = 0;
+    redirects.length = 0;
     const context = await browser.newContext({ viewport: { width: 1100, height: 1200 } });
+    await rememberTwoD(context);
     const page = await context.newPage();
     observe(page, 'silent-run');
     await page.addInitScript(() => {
@@ -319,17 +351,17 @@ try {
     const initial = await sceneState(page);
     result.silentRun.initial = initial;
     result.silentRun.requestsBeforeOptIn = [...hits, ...redirects].filter(hit => hit.includes('/3d/'));
-    assert.deepEqual(result.silentRun.requestsBeforeOptIn, [], 'no 3D file is requested before opt-in');
+    assert.deepEqual(result.silentRun.requestsBeforeOptIn, [], 'no 3D file is requested while 2D is saved');
     assert.equal(initial.iframes, 0);
     assert.equal(initial.is3d, false);
     assert.equal(initial.svgVisibility, 'visible');
     assert.equal(initial.chipsHidden, true);
     assert.deepEqual(initial.views, { '2d': 'true', '3d': 'false' });
-    assert.equal(initial.stored, null, 'merely visiting stores no view preference');
+    assert.equal(initial.stored, SAVED_2D, 'merely visiting leaves the saved 2D choice as it was');
     result.silentRun.longTasksBeforeOptInMs = await page.evaluate(() => window.__longTasks);
     assert.ok(Math.max(0, ...result.silentRun.longTasksBeforeOptInMs) < 150, 'loading the app without 3D never runs 3D code on the main thread');
 
-    // ---- 2. Opt in: files, sizes, accessibility, no stray network.
+    // ---- 2. Picking 3D from the saved 2D view: files, sizes, accessibility, no stray network.
     const requested = [];
     page.on('request', request => requested.push(request.url()));
     hits.length = 0;
@@ -394,6 +426,53 @@ try {
       frame: await frameOf(page).evaluate(() => window.__readPixelCalls),
     };
     assert.deepEqual(result.silentRun.readPixelCalls, { app: 0, frame: 0 }, 'the page never reads pixels back from WebGL itself');
+    await context.close();
+  }
+
+  // ---- 2b. First visit: nothing is saved yet, so 3D opens by itself and only real choices are saved.
+  {
+    hits.length = 0;
+    redirects.length = 0;
+    const context = await browser.newContext({ viewport: { width: 1100, height: 1200 } });
+    const page = await context.newPage();
+    observe(page, 'first-visit');
+    await page.goto(`${origin}/`);
+    await settle3D(page);
+    const files = hits.filter(hit => hit.includes('/3d/')).sort();
+    assert.deepEqual(files, ['/3d/hand3d.html', '/3d/hand3d.js', ...MODEL_FILES.map(name => `/3d/${name}`)].sort(), 'a first visit fetches each 3D file once');
+    assert.deepEqual(redirects, ['/3d/hand3d.html -> /3d/hand3d'], 'a first visit reaches the frame through exactly one redirect');
+    assert.deepEqual(hits.filter(hit => hit.includes('(rewritten)')), [], 'no 3D request fell through to the catch-all rewrite');
+    const opened = await sceneState(page);
+    result.firstVisit.opened = opened;
+    assert.equal(opened.is3d, true, '3D is the default view');
+    assert.equal(opened.iframes, 1);
+    assert.deepEqual(opened.views, { '2d': 'false', '3d': 'true' });
+    assert.equal(opened.chipsHidden, false);
+    assert.equal(opened.stored, null, 'opening 3D by default saves nothing');
+
+    // Only what the learner picks is saved, and a camera change never records a mode.
+    await page.locator('#camera-chips [data-camera="side"]').click();
+    await page.waitForFunction(() => localStorage.getItem('trumpet-fingering-view-v1')?.includes('"side"'), null, { timeout: 5_000 });
+    const afterCamera = JSON.parse(await page.evaluate(() => localStorage.getItem('trumpet-fingering-view-v1')));
+    assert.deepEqual(afterCamera, { version: 1, camera: 'side' }, 'a camera change saves the camera and no mode');
+
+    await page.locator('#view-toggle [data-view="2d"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('iframe').length === 0, null, { timeout: 5_000 });
+    const afterTwoD = JSON.parse(await page.evaluate(() => localStorage.getItem('trumpet-fingering-view-v1')));
+    assert.deepEqual(afterTwoD, { version: 1, camera: 'side', mode: '2d' }, 'an explicit 2D choice is saved and keeps the camera');
+
+    await page.locator('#view-toggle [data-view="3d"]').click();
+    await wait3D(page);
+    const afterThreeD = JSON.parse(await page.evaluate(() => localStorage.getItem('trumpet-fingering-view-v1')));
+    assert.deepEqual(afterThreeD, { version: 1, camera: 'side', mode: '3d' }, 'an explicit 3D choice is saved once the view shows');
+
+    // Reload: the saved camera comes back with the 3D view.
+    await page.reload();
+    await page.locator('#trumpet-scene').waitFor();
+    await settle3D(page);
+    const reloaded = await pressedAttributes(page, '#camera-chips button');
+    result.firstVisit.reloadedCameraPressed = reloaded;
+    assert.equal(reloaded.side, 'true', 'the saved camera is restored with the 3D view');
     await context.close();
   }
 
@@ -618,6 +697,19 @@ try {
     await wait3D(page);
     result.switching.restoredAfterReload = (await sceneState(page)).is3d;
     assert.equal(result.switching.restoredAfterReload, true);
+
+    // A saved 2D choice is respected on reload, even though 3D is the default.
+    await page.locator('#view-toggle [data-view="2d"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('iframe').length === 0, null, { timeout: 5_000 });
+    await page.reload();
+    await page.locator('#trumpet-scene').waitFor();
+    await page.waitForTimeout(300);
+    const reloadedTwoD = await sceneState(page);
+    result.switching.savedTwoDAfterReload = reloadedTwoD;
+    assert.equal(reloadedTwoD.iframes, 0, 'a saved 2D choice opens without the 3D frame');
+    assert.equal(reloadedTwoD.is3d, false);
+    assert.deepEqual(reloadedTwoD.views, { '2d': 'true', '3d': 'false' });
+    assert.deepEqual(JSON.parse(reloadedTwoD.stored), { version: 1, camera: 'player', mode: '2d' }, 'the reload leaves the saved 2D choice unchanged');
     await context.close();
   }
 
@@ -707,9 +799,8 @@ try {
     const page = await context.newPage();
     observe(page, 'mobile');
     await page.goto(`${origin}/`);
-    await page.locator('#view-toggle [data-view="3d"]').tap();
-    await wait3D(page);
-    await frameOf(page).waitForFunction(() => Boolean(window.__hand3d));
+    // On a first visit 3D opens by itself, and the layout is measured on that view.
+    await settle3D(page);
     await page.locator('#scene-wrapper').evaluate(element => element.scrollIntoView({ block: 'start' }));
     await page.waitForTimeout(500);
     result.mobile = await page.evaluate(() => {
@@ -732,6 +823,11 @@ try {
     await page.screenshot({ path: path.join(sceneDir, 'mobile-390-3d.png') });
     await page.locator('#camera-chips [data-camera="side"]').tap();
     await page.waitForFunction(() => document.querySelector('#camera-chips [data-camera="side"]').getAttribute('aria-pressed') === 'true', null, { timeout: 5_000 });
+    // Touch switching both ways: 2D by tap, then 3D by tap again.
+    await page.locator('#view-toggle [data-view="2d"]').tap();
+    await page.waitForFunction(() => document.querySelectorAll('iframe').length === 0, null, { timeout: 5_000 });
+    await page.locator('#view-toggle [data-view="3d"]').tap();
+    await settle3D(page);
     await context.close();
   }
 
@@ -800,16 +896,26 @@ try {
   });
   assert.match(result.failures.corruptModel, /2D 장면으로 돌아왔어요/);
 
+  const withoutWebGL = page => page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function getContext(type, ...rest) {
+      return ['webgl', 'webgl2', 'experimental-webgl'].includes(type) ? null : original.call(this, type, ...rest);
+    };
+  });
   result.failures.noWebGL = await failureScenario(browser, origin, 'no-webgl', {
-    route: page => page.addInitScript(() => {
-      const original = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function getContext(type, ...rest) {
-        return ['webgl', 'webgl2', 'experimental-webgl'].includes(type) ? null : original.call(this, type, ...rest);
-      };
-    }),
+    route: withoutWebGL,
+    clickThreeD: true,
     waitMs: 5_000,
   });
   assert.match(result.failures.noWebGL, /WebGL/);
+  // A learner who had picked 2D keeps that choice when 3D fails on a device without WebGL.
+  result.failures.noWebGLAfterSavedTwoD = await failureScenario(browser, origin, 'no-webgl-after-2d', {
+    route: withoutWebGL,
+    savedTwoD: true,
+    clickThreeD: true,
+    waitMs: 5_000,
+  });
+  assert.match(result.failures.noWebGLAfterSavedTwoD, /WebGL/);
 
   {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
@@ -817,11 +923,17 @@ try {
     observe(page, 'file-protocol');
     await page.goto(fileUrl);
     await page.locator('#trumpet-scene').waitFor();
+    // Opened as a file, 3D is not offered at startup: nothing is shown or saved until the learner asks.
+    const quiet = await sceneState(page);
+    assert.equal(quiet.iframes, 0, 'no 3D frame is created at startup from a file');
+    assert.equal(quiet.status, null, 'nothing is announced at startup from a file');
+    assert.equal(quiet.stored, null, 'nothing is saved at startup from a file');
     await page.locator('#view-toggle [data-view="3d"]').click();
     await page.waitForFunction(() => document.querySelector('#hand3d-status')?.classList.contains('is-error'), null, { timeout: 5_000 });
     const state = await sceneState(page);
     result.failures.fileProtocol = state.status;
     assert.match(state.status, /웹 주소/);
+    assert.equal(state.stored, null, 'a failed 3D view saves nothing');
     assert.equal(state.iframes, 0);
     assert.equal(state.svgVisibility, 'visible');
     await context.close();
