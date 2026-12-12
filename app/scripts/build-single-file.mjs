@@ -50,12 +50,15 @@ const javascript = bundle.outputFiles[0].text
   .replaceAll('</script', '<\\/script')
   .trim();
 
-const html = `<!doctype html>
+// The page for one deployment. The single-file copy has no 3D files beside it, so it opens in 2D;
+// the deployed copy sits next to dist/3d/ and opens in 3D. Both come from the same bundle.
+const pageFor = firstVisitView => `<!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17302e">
+<meta name="hand3d-default" content="${firstVisitView}">
 <meta name="description" content="B♭ 트럼펫 계이름과 손가락·피스톤 움직임을 함께 익히는 오프라인 모바일 학습 앱">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'; font-src 'none'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>손으로 익히는 트럼펫 운지</title>
@@ -69,10 +72,15 @@ ${appMarkup}
 </html>
 `;
 
-const bytes = Buffer.byteLength(html, 'utf8');
 const limit = 350 * 1024;
-if (bytes > limit) {
-  throw new Error(`최종 HTML ${bytes} bytes가 350KB 제한 ${limit} bytes를 초과했습니다.`);
+const appHtml = pageFor('2d');
+const deploymentHtml = pageFor('3d');
+const bytes = Buffer.byteLength(appHtml, 'utf8');
+const deploymentBytes = Buffer.byteLength(deploymentHtml, 'utf8');
+for (const size of [bytes, deploymentBytes]) {
+  if (size > limit) {
+    throw new Error(`최종 HTML ${size} bytes가 350KB 제한 ${limit} bytes를 초과했습니다.`);
+  }
 }
 
 const appOutput = path.join(appDir, 'index.html');
@@ -80,8 +88,8 @@ const distDir = path.resolve(appDir, '..', 'dist');
 const distOutput = path.join(distDir, 'index.html');
 await mkdir(distDir, { recursive: true });
 await Promise.all([
-  writeFile(appOutput, html, 'utf8'),
-  writeFile(distOutput, html, 'utf8')
+  writeFile(appOutput, appHtml, 'utf8'),
+  writeFile(distOutput, deploymentHtml, 'utf8')
 ]);
 
 // The optional 3D hand view ships next to index.html (dist/3d/), never inside it.
@@ -91,6 +99,7 @@ console.log(JSON.stringify({
   output: 'app/index.html',
   deploymentOutput: 'dist/index.html',
   bytes,
+  deploymentBytes,
   limit,
   withinBudget: true,
   hand3d

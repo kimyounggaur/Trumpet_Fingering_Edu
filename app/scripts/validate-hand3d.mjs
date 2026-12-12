@@ -168,6 +168,15 @@ export function checkMainHtml(html) {
   return errors;
 }
 
+/** The view a first visit opens in: the single-file copy 2D (no 3D files beside it), the deployed copy 3D. */
+export function checkFirstVisitView(html, expected) {
+  const value = html.match(/<meta name="hand3d-default" content="([^"]*)">/)?.[1];
+  return value === expected ? [] : [`index.html: 첫 방문 보기(hand3d-default)가 ${expected}이어야 하는데 ${value ?? '없음'}입니다.`];
+}
+
+/** The two pages may differ only in the first-visit view. */
+const withoutFirstVisitView = buffer => buffer.toString('utf8').replace(/<meta name="hand3d-default" content="[^"]*">/, '');
+
 const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
 
 async function readOptional(file) {
@@ -211,8 +220,14 @@ export async function validateHand3D() {
   if (!appHtml) errors.push('app/index.html이 없습니다.');
   else {
     errors.push(...checkMainHtml(appHtml.toString('utf8')));
-    if (distHtml && sha256(distHtml) !== sha256(appHtml)) errors.push('dist/index.html이 app/index.html과 다릅니다.');
+    errors.push(...checkFirstVisitView(appHtml.toString('utf8'), '2d'));
     report.output.mainHtmlBytes = appHtml.length;
+  }
+  if (distHtml) {
+    errors.push(...checkFirstVisitView(distHtml.toString('utf8'), '3d'));
+    if (appHtml && sha256(withoutFirstVisitView(distHtml)) !== sha256(withoutFirstVisitView(appHtml))) {
+      errors.push('dist/index.html이 app/index.html과 첫 방문 보기 설정을 뺀 나머지가 다릅니다.');
+    }
   }
 
   const modelTotal = Object.values(report.models).reduce((sum, model) => sum + (model.bytes ?? 0), 0);
