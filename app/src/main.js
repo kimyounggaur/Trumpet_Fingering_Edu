@@ -8,6 +8,7 @@ import {
   scaleSequence,
 } from './modes.js';
 import { createHand3DView } from './hand3d-view.js';
+import { createManual } from './manual/manual.js';
 import { createSceneController } from './scene.js';
 import {
   addHeldCode,
@@ -638,6 +639,8 @@ document.addEventListener('change', event => {
     } 음색으로 변경했습니다.`);
   }
 });
+
+createManual({ openDialog });
 
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', () => {

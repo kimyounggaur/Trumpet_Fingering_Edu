@@ -13,6 +13,7 @@ npm install
 npm run build
 npm test
 npm run test:e2e
+npm run test:e2e:manual
 npm run test:e2e:3d
 npm run validate
 npm run validate:3d
@@ -39,6 +40,10 @@ npm run qa
 - 음높이: 기보음 또는 B♭ 실음
 
 엔진 구조, 프리셋과 실제 Chrome 신호 검증값은 [AUDIO-ENGINE.md](./AUDIO-ENGINE.md)에 정리되어 있다.
+
+## 온라인 매뉴얼
+
+맨 위 헤더의 `매뉴얼` 버튼을 누르면 앱 안에서 바로 읽는 매뉴얼이 열린다. 16개 장과 부록 4개(용어, 전체 운지표, 손 모양으로 찾기, 한계와 참고)에 설명 삽화 83개가 들어 있고, 목차·검색·그림 모아보기·이전/다음으로 오간다. 설정과 도움말 창에서도 해당 장으로 바로 연결되며, 본문의 이동 버튼(예: `숫자 3 눌러 보기`)은 앱의 실제 버튼(숫자 키, 모드, 도움말 등)을 눌러 준다. 삽화는 SVG를 코드로 그리므로 이미지 파일이 없고, 매뉴얼을 열 때 보이는 장만 그린다. 단일 파일(`app/index.html`)에 함께 들어가며 네트워크를 쓰지 않는다. 마지막으로 읽은 장만 이 기기의 브라우저에 저장한다. 구조, 작성 규칙과 점검 항목은 [MANUAL.md](./MANUAL.md)에 정리되어 있다.
 
 ## 3D 손 모션
 
