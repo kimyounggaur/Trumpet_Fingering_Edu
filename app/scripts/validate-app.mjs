@@ -34,7 +34,8 @@ const requiredIds = [
   'scene-valve-1', 'scene-valve-2', 'scene-valve-3',
   'scene-left-hand', 'scene-right-hand', 'scene-finger-index',
   'scene-finger-middle', 'scene-finger-ring', 'degree-keypad',
-  'settings-dialog', 'help-dialog', 'live-status'
+  'settings-dialog', 'help-dialog', 'live-status',
+  'manual-open', 'manual-dialog', 'manual-main', 'manual-list'
 ];
 
 for (const id of requiredIds) {

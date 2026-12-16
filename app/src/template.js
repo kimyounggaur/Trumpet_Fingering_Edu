@@ -8,6 +8,7 @@ export const APP_HTML = String.raw`
       <p>계이름을 고르면 손가락과 피스톤이 함께 움직여요.</p>
     </div>
     <div class="header-actions" aria-label="빠른 설정">
+      <button class="manual-button" id="manual-open" type="button" aria-haspopup="dialog" aria-label="온라인 매뉴얼 열기"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6.4C10 4.9 7 4.4 3.5 4.8v13.4c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V4.8C17 4.4 14 4.9 12 6.4ZM12 6.4v13.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/></svg><span>매뉴얼</span></button>
       <button class="icon-button" id="mute-toggle" type="button" aria-pressed="false" aria-label="출력 소리 끄기"><span aria-hidden="true">♪</span></button>
       <button class="icon-button" id="help-open" type="button" aria-label="단축키 도움말"><span aria-hidden="true">?</span></button>
       <button class="icon-button" id="settings-open" type="button" aria-label="설정 열기"><span aria-hidden="true">⚙</span></button>
@@ -158,6 +159,7 @@ export const APP_HTML = String.raw`
       <label><span><b>모션 줄이기</b><small>시스템 설정보다 더 줄일 수 있어요</small></span><select id="setting-motion"><option value="system">시스템 설정</option><option value="reduced">항상 줄이기</option></select></label>
     </div>
     <p class="audio-engine-note"><strong>실시간 트럼펫 엔진</strong> 입술 버즈 배음, 텅잉 어택, 브레스, 벨 포먼트, 지연 비브라토와 짧은 룸 반사를 외부 음원 없이 합성합니다.</p>
+    <button class="manual-deeplink" type="button" data-m-ch="settings">설정 항목 자세히 — 매뉴얼 보기 ›</button>
     <button class="primary-action" value="close">완료</button>
   </form>
 </dialog>
@@ -174,7 +176,34 @@ export const APP_HTML = String.raw`
       <div><dt><kbd>Space</kbd> / <kbd>R</kbd></dt><dd>다시 듣기 / 운지 동작 다시 보기</dd></div>
     </dl>
     <p class="browser-note"><strong>알아두기</strong> 일반 브라우저는 Ctrl+숫자를 탭 이동에 사용할 수 있습니다. 이때는 화면의 분류와 숫자 버튼을 사용하세요.</p>
+    <button class="manual-deeplink" type="button" data-m-ch="shortcuts">단축키 자세히 — 매뉴얼 보기 ›</button>
     <button class="primary-action" value="close">확인</button>
   </form>
+</dialog>
+
+<dialog id="manual-dialog" class="manual-dialog" aria-labelledby="manual-title">
+  <div class="manual-shell">
+    <div class="manual-bar">
+      <button class="manual-toc-toggle" id="manual-toc-toggle" type="button" aria-controls="manual-toc" aria-expanded="false"><span aria-hidden="true">☰</span> 목차</button>
+      <h2 id="manual-title">온라인 매뉴얼</h2>
+      <button class="dialog-close" type="button" data-m-close aria-label="매뉴얼 닫기">×</button>
+    </div>
+    <div class="manual-body">
+      <nav class="manual-toc" id="manual-toc" aria-label="매뉴얼 목차">
+        <input type="search" id="manual-q" placeholder="검색 (예: 슬라이드, 단축키)" aria-label="매뉴얼 검색" autocomplete="off" enterkeyhint="search">
+        <div class="manual-tabs" role="group" aria-label="목록 종류">
+          <button type="button" data-m-tab="ch" aria-pressed="true">목차</button>
+          <button type="button" data-m-tab="fig" aria-pressed="false">그림 모아보기</button>
+        </div>
+        <div class="manual-list" id="manual-list"></div>
+      </nav>
+      <article class="manual-main" id="manual-main" tabindex="-1"></article>
+    </div>
+    <div class="manual-foot">
+      <button type="button" data-m-nav="-1">‹ 처음</button>
+      <span class="manual-pos" aria-hidden="true"></span>
+      <button type="button" data-m-nav="1">다음 ›</button>
+    </div>
+  </div>
 </dialog>
 `;

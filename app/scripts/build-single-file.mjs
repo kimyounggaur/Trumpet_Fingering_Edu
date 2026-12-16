@@ -8,10 +8,11 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(scriptDir, '..');
 const srcDir = path.join(appDir, 'src');
 
-const [{ APP_HTML }, sceneSvg, cssSource, bundle] = await Promise.all([
+const [{ APP_HTML }, sceneSvg, cssSource, manualCss, bundle] = await Promise.all([
   import(`${pathToFileURL(path.join(srcDir, 'template.js')).href}?build=${Date.now()}`),
   readFile(path.join(srcDir, 'scene.svg'), 'utf8'),
   readFile(path.join(srcDir, 'styles.css'), 'utf8'),
+  readFile(path.join(srcDir, 'manual.css'), 'utf8'),
   esbuild.build({
     entryPoints: [path.join(srcDir, 'main.js')],
     bundle: true,
@@ -26,7 +27,7 @@ const [{ APP_HTML }, sceneSvg, cssSource, bundle] = await Promise.all([
   })
 ]);
 
-const css = (await esbuild.transform(cssSource, {
+const css = (await esbuild.transform(`${cssSource}\n${manualCss}`, {
   loader: 'css',
   minify: true,
   target: 'es2022'
