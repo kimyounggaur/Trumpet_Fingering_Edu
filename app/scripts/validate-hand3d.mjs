@@ -2,11 +2,14 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { HAND3D_BUDGET, HAND3D_MODELS } from './build-hand3d.mjs';
+import { HAND3D_BUDGET, HAND3D_LICENSE, HAND3D_MODELS, HAND3D_PICTURES } from './build-hand3d.mjs';
 
 /**
  * Validates the optional 3D hand module without a browser:
- *   - the GLB assets keep the structure the rig relies on (clips, anchors, bones),
+ *   - the GLB assets keep the structure the rig and the skin shader rely on
+ *     (clips, anchors, bones, shape keys, per-vertex skin data),
+ *   - the shared skin pictures are square WebP files of the expected size,
+ *   - the licence of the hand shape ships next to the models,
  *   - the built dist/3d output is complete, identical to the sources and within budget,
  *   - the frame document keeps its own strict CSP,
  *   - the single-file app only gained `frame-src 'self'` and did not pull three.js in.
@@ -27,17 +30,31 @@ export const GLB_EXPECTATIONS = Object.freeze({
     animations: ['index-press', 'middle-press', 'ring-press', ...POSES],
     unitClips: ['index-press', 'middle-press', 'ring-press'],
     nodes: [...FINGER_PADS, 'ref-valve-1-button-top', 'ref-valve-2-button-top', 'ref-valve-3-button-top'],
+    shapeKeys: 3,
     extras: { 'ref-valve-1-button-top': ['valve_travel_m', 0.015], 'ref-valve-2-button-top': ['valve_travel_m', 0.015], 'ref-valve-3-button-top': ['valve_travel_m', 0.015] },
   },
   'trumpet_left_hand_web.glb': {
     animations: ['slide3-extend', 'pose-grip'],
     unitClips: ['slide3-extend'],
     nodes: [...FINGER_PADS, 'ref-slide1-saddle', 'ref-slide3-ring-center'],
+    shapeKeys: 1,
     extras: { 'ref-slide3-ring-center': ['slide_travel_m', 0.012] },
   },
 });
 
 const REQUIRED_BONES = 26;
+/** Extensions the frame can read: three.js knows the first, the bundled decoder handles the second. */
+const READABLE_EXTENSIONS = ['KHR_mesh_quantization', 'EXT_meshopt_compression'];
+const SKIN_ATTRIBUTES = ['POSITION', 'NORMAL', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0', 'COLOR_0', '_FINGER'];
+
+/** Edge length in pixels of each shared picture (all are square). */
+export const PICTURE_SIZES = Object.freeze({
+  'skin_color_2k.webp': 2048,
+  'skin_normal_2k.webp': 2048,
+  'skin_surface_2k.webp': 2048,
+  'nail_color.webp': 256,
+  'nail_normal.webp': 256,
+});
 
 /** Splits a binary glTF into its header fields, JSON document and chunk list. */
 export function readGlb(buffer) {
@@ -80,21 +97,31 @@ export function checkGlb(name, buffer, expectation = GLB_EXPECTATIONS[name]) {
   }
   if (glb.chunks[1]?.type !== 'BIN') fail('BIN 청크가 없습니다.');
   if (json.asset?.version !== '2.0') fail(`asset.version=${json.asset?.version}`);
-  if (json.extensionsRequired?.length) fail(`필수 확장 ${json.extensionsRequired.join(', ')}은 디코더 없이 읽을 수 없습니다.`);
+  const unreadable = (json.extensionsRequired ?? []).filter(name => !READABLE_EXTENSIONS.includes(name));
+  if (unreadable.length) fail(`필수 확장 ${unreadable.join(', ')}은 프레임이 읽을 수 없습니다.`);
+  if (!/Momentum Human Rig/.test(json.asset?.copyright ?? '')) fail('asset.copyright에 손 모양의 출처(Momentum Human Rig)가 없습니다.');
 
   for (const kind of ['buffers', 'images']) {
     for (const [index, entry] of (json[kind] ?? []).entries()) {
       if (entry.uri !== undefined) fail(`${kind}[${index}]가 외부/data URI를 씁니다. 모든 데이터는 GLB 안에 있어야 합니다.`);
     }
   }
-  for (const [index, image] of (json.images ?? []).entries()) {
-    if (!['image/jpeg', 'image/png'].includes(image.mimeType)) fail(`images[${index}] 형식 ${image.mimeType}`);
-  }
+  if (json.images?.length) fail(`그림 ${json.images.length}장이 GLB 안에 있습니다. 피부 그림은 두 손이 함께 쓰는 webp 파일로 둡니다.`);
 
   if (json.skins?.length !== 1) fail(`skins가 ${json.skins?.length ?? 0}개입니다(1개 필요).`);
   const bones = json.skins?.[0]?.joints?.length ?? 0;
   if (bones < REQUIRED_BONES) fail(`뼈대가 ${bones}개입니다(${REQUIRED_BONES}개 이상 필요).`);
   if (json.meshes?.length !== 1) fail(`meshes가 ${json.meshes?.length ?? 0}개입니다(1개 필요).`);
+  const parts = json.meshes?.[0]?.primitives ?? [];
+  const partNames = parts.map(part => json.materials?.[part.material]?.name);
+  if (partNames.join() !== 'Skin,Nail') fail(`메시가 Skin, Nail 두 부분이어야 하는데 ${partNames.join(', ') || '없음'}입니다.`);
+  for (const [index, part] of parts.entries()) {
+    const missing = SKIN_ATTRIBUTES.filter(name => part.attributes?.[name] === undefined);
+    if (missing.length) fail(`${partNames[index]}에 정점 정보 ${missing.join(', ')}가 없습니다.`);
+    if (expectation && (part.targets?.length ?? 0) !== expectation.shapeKeys) {
+      fail(`${partNames[index]}의 보정 모양이 ${part.targets?.length ?? 0}개입니다(${expectation.shapeKeys}개 필요).`);
+    }
+  }
 
   if (expectation) {
     const clips = new Map((json.animations ?? []).map(animation => [animation.name, animation]));
@@ -123,10 +150,34 @@ export function checkGlb(name, buffer, expectation = GLB_EXPECTATIONS[name]) {
       bytes: glb.size,
       bones,
       clips: (json.animations ?? []).length,
-      textures: (json.images ?? []).length,
+      triangles: parts.reduce((sum, part) => sum + (json.accessors?.[part.indices]?.count ?? 0) / 3, 0),
       vertices: (json.accessors ?? []).filter(accessor => accessor.type === 'VEC3' && accessor.count > 1000).map(accessor => accessor.count)[0] ?? null,
     },
   };
+}
+
+/** Pixel size of a WebP file, or null when it is not one. */
+export function readWebpSize(buffer) {
+  if (buffer.length < 30 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') return null;
+  switch (buffer.toString('ascii', 12, 16)) {
+    case 'VP8 ':
+      return { width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
+    case 'VP8L': {
+      const bits = buffer.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    case 'VP8X':
+      return { width: buffer.readUIntLE(24, 3) + 1, height: buffer.readUIntLE(27, 3) + 1 };
+    default:
+      return null;
+  }
+}
+
+export function checkPicture(name, buffer, edge = PICTURE_SIZES[name]) {
+  const size = readWebpSize(buffer);
+  if (!size) return [`${name}: WebP 파일이 아닙니다.`];
+  if (size.width !== edge || size.height !== edge) return [`${name}: ${size.width}x${size.height}입니다(${edge}x${edge} 필요).`];
+  return [];
 }
 
 export function checkFrameHtml(html) {
@@ -190,20 +241,38 @@ async function readOptional(file) {
 
 export async function validateHand3D() {
   const errors = [];
-  const report = { models: {}, output: {} };
+  const report = { models: {}, pictures: {}, output: {} };
+
+  /** Reads an asset and makes sure the build copied it unchanged. */
+  const readAsset = async name => {
+    const [source, built] = await Promise.all([readOptional(path.join(assetDir, name)), readOptional(path.join(outputDir, name))]);
+    if (!source) errors.push(`assets/hand3d/${name}가 없습니다.`);
+    else if (!built) errors.push(`dist/3d/${name}가 없습니다. npm run build를 먼저 실행하세요.`);
+    else if (sha256(built) !== sha256(source)) errors.push(`dist/3d/${name}가 assets/hand3d/${name}와 다릅니다. 다시 빌드하세요.`);
+    return source;
+  };
 
   for (const name of HAND3D_MODELS) {
-    const [source, built] = await Promise.all([readOptional(path.join(assetDir, name)), readOptional(path.join(outputDir, name))]);
-    if (!source) {
-      errors.push(`assets/hand3d/${name}가 없습니다.`);
-      continue;
-    }
+    const source = await readAsset(name);
+    if (!source) continue;
     const { errors: glbErrors, summary } = checkGlb(name, source);
     errors.push(...glbErrors);
     if (source.length > HAND3D_BUDGET.modelBytes) errors.push(`${name} ${source.length} bytes가 ${HAND3D_BUDGET.modelBytes} bytes 예산을 초과했습니다.`);
-    if (!built) errors.push(`dist/3d/${name}가 없습니다. npm run build를 먼저 실행하세요.`);
-    else if (sha256(built) !== sha256(source)) errors.push(`dist/3d/${name}가 assets/hand3d/${name}와 다릅니다. 다시 빌드하세요.`);
     report.models[name] = { ...summary, sha256: sha256(source).slice(0, 16) };
+  }
+
+  let pictureBytes = 0;
+  for (const name of HAND3D_PICTURES) {
+    const source = await readAsset(name);
+    if (!source) continue;
+    errors.push(...checkPicture(name, source));
+    pictureBytes += source.length;
+    report.pictures[name] = { bytes: source.length, sha256: sha256(source).slice(0, 16) };
+  }
+  if (pictureBytes > HAND3D_BUDGET.pictureBytes) errors.push(`피부 그림 ${pictureBytes} bytes가 ${HAND3D_BUDGET.pictureBytes} bytes 예산을 초과했습니다.`);
+  const licences = (await readAsset(HAND3D_LICENSE))?.toString('utf8') ?? '';
+  for (const needed of ['Momentum Human Rig', 'Apache License', 'Microsoft Rocketbox', 'MIT License']) {
+    if (!licences.includes(needed)) errors.push(`${HAND3D_LICENSE}에 "${needed}" 내용이 없습니다.`);
   }
 
   const [script, html] = await Promise.all([readOptional(path.join(outputDir, 'hand3d.js')), readOptional(path.join(outputDir, 'hand3d.html'))]);
@@ -231,7 +300,10 @@ export async function validateHand3D() {
   }
 
   const modelTotal = Object.values(report.models).reduce((sum, model) => sum + (model.bytes ?? 0), 0);
-  report.output.downloadBytesOnFirstUse = modelTotal + (script?.length ?? 0) + (html?.length ?? 0);
+  report.output.downloadBytesOnFirstUse = modelTotal + pictureBytes + (script?.length ?? 0) + (html?.length ?? 0);
+  if (report.output.downloadBytesOnFirstUse > HAND3D_BUDGET.totalBytes) {
+    errors.push(`3D 첫 사용 다운로드 ${report.output.downloadBytesOnFirstUse} bytes가 ${HAND3D_BUDGET.totalBytes} bytes 예산을 초과했습니다.`);
+  }
   return { ...report, errors };
 }
 

@@ -63,8 +63,14 @@ export function createHandRig({ right, left }) {
   const trumpet = createReferenceTrumpet(anchors);
 
   // Skinned meshes are posed by bones; the bind-pose bounds would cull them.
-  for (const root of [right.scene, left.scene]) {
-    root.traverse(node => { if (node.isMesh) node.frustumCulled = false; });
+  // Each clip has one shape key that keeps the bent joint and the flattened pad true to life.
+  const shapes = { right: [], left: [] };
+  for (const [side, root] of [['right', right.scene], ['left', left.scene]]) {
+    root.traverse(node => {
+      if (!node.isMesh) return;
+      node.frustumCulled = false;
+      if (node.morphTargetInfluences) shapes[side].push(node.morphTargetInfluences);
+    });
   }
 
   const state = { progress: [0, 0, 0], slide: 0 };
@@ -75,6 +81,8 @@ export function createHandRig({ right, left }) {
       action.time = clamp01(state.progress[valve - 1]) * action.getClip().duration;
     }
     slide.time = clamp01(state.slide) * slide.getClip().duration;
+    for (const influences of shapes.right) state.progress.forEach((value, index) => { influences[index] = value; });
+    for (const influences of shapes.left) influences[0] = state.slide;
     rightMixer.update(0);
     leftMixer.update(0);
     trumpet.setProgress(state.progress, state.slide);
@@ -84,6 +92,10 @@ export function createHandRig({ right, left }) {
   return {
     anchors,
     objects: [right.scene, left.scene, trumpet.group],
+    hands: { right: right.scene, left: left.scene },
+    trumpet: trumpet.group,
+    /** Current pose, read-only for the renderer: { progress: [p1, p2, p3], slide }. */
+    state,
     triangles: countTriangles(right.scene) + countTriangles(left.scene),
     /** progress: [p1, p2, p3] and slide, all 0..1. Returns true when changed. */
     setProgress(progress, slideProgress) {

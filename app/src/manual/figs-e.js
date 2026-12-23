@@ -178,15 +178,15 @@ export default [
     return o;
   }],
 
-  ['d3-files', 320, 206, '3D 손이 내려받는 파일', '3D 손을 처음 열 때 파일 4개를 한 번 내려받으며 합계는 약 7.8 MiB입니다. 2D로 열면 3D 파일은 하나도 받지 않습니다.', () => {
-    const rows = [['hand3d.html', 0.001, '1 KB'], ['hand3d.js', 0.603, '0.6 MiB'], ['오른손 모델', 3.612, '3.6 MiB'], ['왼손 모델', 3.582, '3.6 MiB']];
+  ['d3-files', 320, 236, '3D 손이 내려받는 파일', '3D 손을 처음 열 때 파일 9개를 한 번 내려받으며 합계는 약 2.5 MiB입니다. 피부와 손톱 그림은 두 손이 함께 씁니다. 2D로 열면 3D 파일은 하나도 받지 않습니다.', () => {
+    const rows = [['hand3d.html', 0.001, '1 KB'], ['hand3d.js', 0.623, '0.6 MiB'], ['오른손 모델', 0.557, '0.6 MiB'], ['왼손 모델', 0.480, '0.5 MiB'], ['피부 그림 5장', 0.883, '0.9 MiB']];
     let o = '';
     rows.forEach(([name, mib, label], i) => {
-      const y = 12 + i * 30, w = Math.max(2, Math.round(mib * 41.7));
+      const y = 12 + i * 30, w = Math.max(2, Math.round(mib * 100));
       o += T(10, y + 15, name, 2, 'k', 'start') + R(104, y, w, 22, i === 1 ? C.brass : i === 0 ? C.steel : '#e59a6a', { r: 4, s: C.ink, w: 1 }) + T(104 + w + 6, y + 15, label, 1, 'k', 'start');
     });
-    o += card(8, 138, 148, 56, C.greenBg) + TL(82, 158, ['2D로 열 때', '3D 파일 0개'], 2, 'g B', 'middle', 18);
-    o += card(164, 138, 148, 56, C.pale) + TL(238, 158, ['3D로 열 때', '4개 · 합계 약 7.8 MiB'], 2, 'b B', 'middle', 18);
+    o += card(8, 168, 148, 56, C.greenBg) + TL(82, 188, ['2D로 열 때', '3D 파일 0개'], 2, 'g B', 'middle', 18);
+    o += card(164, 168, 148, 56, C.pale) + TL(238, 188, ['3D로 열 때', '9개 · 합계 약 2.5 MiB'], 2, 'b B', 'middle', 18);
     return o;
   }],
 

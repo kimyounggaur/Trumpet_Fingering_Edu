@@ -1,7 +1,5 @@
 import {
   ACESFilmicToneMapping,
-  DirectionalLight,
-  PMREMGenerator,
   PerspectiveCamera,
   SRGBColorSpace,
   Scene,
@@ -9,7 +7,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { QUALITY_STEPS, createHandLook } from './look.js';
 import { DEFAULT_CAMERA, isCameraPreset } from './protocol.js';
 import { VALVE_TRAVEL_M } from './trumpet.js';
 
@@ -25,6 +23,13 @@ export const CAMERA_POSES = Object.freeze({
 });
 
 const TWEEN_MS = 380;
+/** Frames slower than this (about 24 per second) mean the device needs a lighter picture. */
+const SLOW_FRAME_MS = 42;
+/** Far too slow: skip a quality step to get there sooner. */
+const VERY_SLOW_FRAME_MS = 110;
+const SLOW_SAMPLE = 6;
+/** A frame asked for this soon after the last one belongs to the same movement. */
+const SAME_MOVEMENT_MS = 40;
 const easeOutCubic = t => 1 - (1 - t) ** 3;
 
 /** Back off on tall containers so both hands stay inside the frame. */
@@ -36,32 +41,24 @@ function fitDistance(aspect) {
  * Renders the hand rig on demand: no frame is drawn unless the pose, the
  * camera or the container size changed, so an idle 3D view costs no battery.
  */
-export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRatioCap = 2 }) {
+export function createHandView({ canvas, rig, textures, onLayout, onCamera }) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, devicePixelRatioCap));
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
+  const pixelRatioFor = step => Math.min(globalThis.devicePixelRatio || 1, step.pixelRatio);
+  renderer.setPixelRatio(pixelRatioFor(QUALITY_STEPS[0]));
 
   const scene = new Scene();
-  const environment = new PMREMGenerator(renderer);
-  scene.environment = environment.fromScene(new RoomEnvironment(), 0.04).texture;
-  environment.dispose();
-  const key = new DirectionalLight(0xfff3e6, 1.5);
-  key.position.set(-0.3, 0.6, 0.35);
-  scene.add(key, ...rig.objects);
-
-  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  for (const object of rig.objects) {
-    object.traverse(node => {
-      const material = node.isMesh && !Array.isArray(node.material) ? node.material : null;
-      if (!material) return;
-      for (const map of [material.map, material.normalMap, material.roughnessMap]) {
-        if (map) map.anisotropy = anisotropy;
-      }
-    });
-  }
+  scene.add(...rig.objects);
+  const look = createHandLook({ renderer, scene, rig, textures });
+  // A driver that rejects the skin shader still gets hands, in stock materials.
+  renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
+    console.warn('3D hand shader failed', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+    look.usePlainMaterials();
+    requestRender();
+  };
 
   const camera = new PerspectiveCamera(30, 1, 0.005, 5);
   const controls = new OrbitControls(camera, canvas);
@@ -86,6 +83,11 @@ export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRat
     atPreset: true,
     contextLost: null,
     destroyed: false,
+    prepared: false,
+    requestedAt: 0,
+    drawStartedAt: 0,
+    drawEndedAt: 0,
+    frameTimes: [],
   };
 
   function presetPose(name) {
@@ -96,8 +98,9 @@ export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRat
   }
 
   function requestRender() {
-    if (state.destroyed || !state.visible || state.frame) return;
-    state.frame = requestAnimationFrame(draw);
+    if (state.destroyed || !state.visible || !state.prepared || state.frame) return;
+    state.requestedAt = performance.now();
+    state.frame = requestAnimationFrame(now => draw(now, true));
   }
 
   function setCamera(name, { animate = true, notify = false } = {}) {
@@ -170,13 +173,37 @@ export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRat
     onLayout(next);
   }
 
-  function draw(now) {
+  function setQuality(index) {
+    const step = look.setQuality(index);
+    renderer.setPixelRatio(pixelRatioFor(step));
+    if (state.width && state.height) renderer.setSize(state.width, state.height, false);
+    state.frameTimes = [];
+    state.drawStartedAt = 0;
+    requestRender();
+  }
+
+  /** Steps the picture down when the frames of a movement stay slow. */
+  function watchFrameTime(now) {
+    const previous = state.drawStartedAt;
+    state.drawStartedAt = now;
+    if (!previous || state.requestedAt - state.drawEndedAt > SAME_MOVEMENT_MS || look.quality() >= QUALITY_STEPS.length - 1) return;
+    state.frameTimes.push(now - previous);
+    if (state.frameTimes.length < SLOW_SAMPLE) return;
+    const middle = [...state.frameTimes].sort((a, b) => a - b)[SLOW_SAMPLE >> 1];
+    state.frameTimes = [];
+    if (middle > SLOW_FRAME_MS) setQuality(look.quality() + (middle > VERY_SLOW_FRAME_MS ? 2 : 1));
+  }
+
+  function draw(now, timed) {
     state.frame = 0;
     if (state.destroyed || !state.visible) return;
+    if (timed) watchFrameTime(now);
     const tweening = advanceTween(now);
     const moved = controls.update();
+    look.update(camera);
     renderer.render(scene, camera);
     emitLayout();
+    state.drawEndedAt = performance.now();
     if (moved || tweening || state.tween) requestRender();
   }
 
@@ -246,8 +273,19 @@ export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRat
       return { width: state.width, height: state.height, pixelRatio: renderer.getPixelRatio() };
     },
     measureLayout,
+    look,
+    /** Picture quality, 0 is best (see QUALITY_STEPS). */
+    quality: () => look.quality(),
+    setQuality,
+    /** Compiles the shaders in the background where the browser can; the first frame is quick afterwards. */
+    async prepare() {
+      look.update(camera);
+      if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene, camera);
+      state.prepared = true;
+      requestRender();
+    },
     renderNow() {
-      draw(performance.now());
+      draw(performance.now(), false);
     },
     destroy() {
       state.destroyed = true;
@@ -255,6 +293,7 @@ export function createHandView({ canvas, rig, onLayout, onCamera, devicePixelRat
       resizeObserver?.disconnect();
       globalThis.removeEventListener('resize', resize);
       controls.dispose();
+      look.dispose();
       rig.dispose();
       renderer.dispose();
     },

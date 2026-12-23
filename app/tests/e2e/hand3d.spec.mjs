@@ -4,6 +4,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { HAND3D_MODELS, HAND3D_PICTURES } from '../../scripts/build-hand3d.mjs';
 
 /**
  * End-to-end check of the optional 3D hand view in real Chrome.
@@ -31,8 +32,9 @@ const MIME = {
   '.glb': 'model/gltf-binary',
   '.json': 'application/json',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
-const MODEL_FILES = ['trumpet_right_hand_web.glb', 'trumpet_left_hand_web.glb'];
+const FRAME_FILES = ['hand3d.html', 'hand3d.js', ...HAND3D_MODELS, ...HAND3D_PICTURES].map(name => `/3d/${name}`).sort();
 const VIEW_KEY = 'trumpet-fingering-view-v1';
 // What a learner who picked the 2D view on an earlier visit has saved.
 const SAVED_2D = JSON.stringify({ version: 1, mode: '2d', camera: 'player' });
@@ -372,7 +374,7 @@ try {
     await page.waitForTimeout(500);
 
     const files = hits.filter(hit => hit.includes('/3d/')).sort();
-    assert.deepEqual(files, ['/3d/hand3d.html', '/3d/hand3d.js', ...MODEL_FILES.map(name => `/3d/${name}`)].sort(), 'each 3D file is fetched exactly once');
+    assert.deepEqual(files, FRAME_FILES, 'each 3D file is fetched exactly once');
     assert.deepEqual(redirects, ['/3d/hand3d.html -> /3d/hand3d'], 'behind cleanUrls the frame is reached through exactly one redirect');
     assert.deepEqual(hits.filter(hit => hit.includes('(rewritten)')), [], 'no request fell through to the catch-all rewrite');
     result.optIn.redirects = [...redirects];
@@ -412,7 +414,9 @@ try {
     assert.match(state.stored, /"mode":"3d"/);
     assert.deepEqual(await pressedAttributes(page, '#camera-chips button'), { player: 'true', top: 'false', side: 'false', left: 'false' });
     result.optIn.triangles = await frame.evaluate(() => window.__hand3d.triangles);
-    assert.ok(result.optIn.triangles > 150_000 && result.optIn.triangles < 170_000, `triangle count ${result.optIn.triangles}`);
+    assert.ok(result.optIn.triangles > 115_000 && result.optIn.triangles < 130_000, `triangle count ${result.optIn.triangles}`);
+    result.optIn.skinShader = await frame.evaluate(() => !window.__hand3d.view.look.isPlain());
+    assert.equal(result.optIn.skinShader, true, 'the skin shader compiled; the hands are not in fallback materials');
 
     // Interact with plain pose changes so the console check covers real use.
     for (const degree of [2, 3, 4, 5]) {
@@ -439,7 +443,7 @@ try {
     await page.goto(`${origin}/`);
     await settle3D(page);
     const files = hits.filter(hit => hit.includes('/3d/')).sort();
-    assert.deepEqual(files, ['/3d/hand3d.html', '/3d/hand3d.js', ...MODEL_FILES.map(name => `/3d/${name}`)].sort(), 'a first visit fetches each 3D file once');
+    assert.deepEqual(files, FRAME_FILES, 'a first visit fetches each 3D file once');
     assert.deepEqual(redirects, ['/3d/hand3d.html -> /3d/hand3d'], 'a first visit reaches the frame through exactly one redirect');
     assert.deepEqual(hits.filter(hit => hit.includes('(rewritten)')), [], 'no 3D request fell through to the catch-all rewrite');
     const opened = await sceneState(page);
@@ -524,7 +528,7 @@ try {
     for (const valve of [1, 2, 3]) {
       const entry = result.contact[`valve${valve}`];
       assert.ok(entry.maxVerticalErrorMm < 0.05, `valve ${valve} fingertip is ${entry.maxVerticalErrorMm} mm off the button along the stroke`);
-      assert.ok(entry.maxHorizontalOffsetMm < 5, `valve ${valve} fingertip is ${entry.maxHorizontalOffsetMm} mm off the button center`);
+      assert.ok(entry.maxHorizontalOffsetMm < 0.5, `valve ${valve} fingertip is ${entry.maxHorizontalOffsetMm} mm off the button center`);
     }
     assert.ok(Math.max(...result.contact.simultaneousErrorMm) < 0.05, 'independent progress per finger stays accurate');
     await page.locator('[data-degree="1"]').click();
@@ -550,8 +554,8 @@ try {
         appStateVsExtendedMm: rest.distanceTo(extended) * 1000,
       };
     });
-    assert.ok(result.slide.padMovementMm > 10, `the left ring finger moves ${result.slide.padMovementMm} mm with the slide`);
-    assert.ok(result.slide.towardBellMm > 10 && result.slide.towardBellMm < 20, 'the slide moves toward the bell side (-Z)');
+    assert.ok(Math.abs(result.slide.padMovementMm - 12) < 0.1, `the left ring finger moves ${result.slide.padMovementMm} mm with the 12 mm slide`);
+    assert.ok(Math.abs(result.slide.towardBellMm - 12) < 0.1, 'the slide moves toward the bell side (-Z)');
     assert.ok(result.slide.appStateVsExtendedMm < 0.5, 'the app drove the 3D slide to the extended state');
     await wrapper.screenshot({ path: path.join(poseDir, 'degree-2-third-slide-extended.png') });
     await page.locator('#settings-open').click();
@@ -871,6 +875,28 @@ try {
     assert.match(result.failures.frameAnsweredByApp, /3D 손 파일을 찾지 못했어요/);
     result.failures.framesAttachedInSpaFallback = framesAttached;
     assert.equal(framesAttached, 1, 'the app never nests copies of itself');
+  }
+
+  // A driver that rejects the skin shader: the hands still show, in stock materials.
+  {
+    const context = await browser.newContext({ viewport: { width: 1000, height: 1100 } });
+    const page = await context.newPage();
+    const warnings = [];
+    page.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
+    const script = await readFile(path.join(distDir, '3d', 'hand3d.js'), 'utf8');
+    const broken = script.replaceAll('texture2D(uTable', 'textureThatDoesNotExist(uTable');
+    assert.notEqual(broken, script, 'the skin shader source is in the bundle');
+    await page.route('**/3d/hand3d.js', route => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: broken }));
+    await page.goto(`${origin}/`);
+    const frame = await settle3D(page);
+    await frame.waitForFunction(() => window.__hand3d.view.look.isPlain(), null, { polling: 50, timeout: 20_000 });
+    await page.locator('[data-degree="2"]').click();
+    await waitSynced(page, DEGREE_POSES[2]);
+    assert.equal((await sceneState(page)).is3d, true, 'the 3D view stays open');
+    assert.ok(warnings.some(text => /3D hand shader failed/.test(text)), 'the reason is left in the console');
+    await page.locator('#scene-wrapper').screenshot({ path: path.join(sceneDir, 'shader-rejected.png') });
+    result.failures.shaderRejected = 'stock materials';
+    await context.close();
   }
 
   result.failures.modelMissing = await failureScenario(browser, origin, 'model-404', {
