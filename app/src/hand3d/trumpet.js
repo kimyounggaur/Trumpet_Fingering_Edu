@@ -12,6 +12,8 @@ import {
 export const VALVE_TRAVEL_M = 0.015;
 export const SLIDE_TRAVEL_M = 0.012;
 
+/** Centre radius of the third-slide finger ring: 21 mm inside, room for a finger that passes at an angle. */
+const RING_RADIUS_M = 0.0122;
 const clamp01 = value => Math.max(0, Math.min(1, Number(value) || 0));
 
 function cylinder(radius, y0, y1, material, segments = 48) {
@@ -101,14 +103,15 @@ export function createReferenceTrumpet(anchors) {
   // Third slide: tubes plus the finger ring the left ring finger pushes.
   const slide = new Group();
   slide.name = 'third-slide';
-  for (const dy of [0.009, -0.013]) {
-    slide.add(tube([-0.018, ring.y + dy, -0.0255], [-0.018, ring.y + dy, ring.z - 0.022], 0.005, brass));
+  // The upper tube sits higher and slimmer than the lower one so a life-size ring finger fits between them.
+  for (const [dy, radius] of [[0.0128, 0.0044], [-0.013, 0.005]]) {
+    slide.add(tube([-0.018, ring.y + dy, -0.0255], [-0.018, ring.y + dy, ring.z - 0.022], radius, brass));
   }
-  const torus = new Mesh(new TorusGeometry(0.0111, 0.0016, 16, 64), brass);
+  const torus = new Mesh(new TorusGeometry(RING_RADIUS_M, 0.0016, 16, 64), brass);
   torus.position.copy(ring);
   torus.lookAt(ring.clone().add(new Vector3(1, 0, 0)));
   slide.add(torus);
-  slide.add(tube([ring.x, ring.y - 0.0111, ring.z], [-0.018, ring.y - 0.013, ring.z], 0.0016, brass));
+  slide.add(tube([ring.x, ring.y - RING_RADIUS_M, ring.z], [-0.018, ring.y - 0.013, ring.z], 0.0016, brass));
   group.add(slide);
 
   return {

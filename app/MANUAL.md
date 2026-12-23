@@ -117,7 +117,7 @@
 | 운지 데이터, 숫자 키 매핑 | `tables.js`가 자동 계산하므로 표는 그대로. 그림 `range-*`, `categories`, `kp-sets`, `alt-*`는 확인 |
 | 단축키 | 13장 표, 그림 `kb-*`, `cheat-keys`, 4장 `keypad-anatomy` |
 | 설정 항목, 다이내믹 수치 | 14장 표와 `settings-sheet`, 11장 표(`resolveTrumpetProfile`에서 계산) |
-| 3D 에셋 크기·파일 수 | 그림 `d3-files`와 12장 본문(시험이 모델 두 개의 크기를 확인) |
+| 3D 에셋 크기·파일 수 | 그림 `d3-files`와 12장 본문(시험이 모델 두 개와 피부 그림의 크기를 확인) |
 | 화면 문구, 버튼 이름 | 4장과 그림 `card-anatomy`, `scene-anatomy`, `learn-flow` 등 |
 | 앱의 `id`나 `data-*` 선택자 | 이동 버튼의 선택자(e2e가 실제 화면에서 하나씩 일치하는지 확인) |
 

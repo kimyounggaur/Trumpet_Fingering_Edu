@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkFrameHtml, checkGlb, checkMainHtml, GLB_EXPECTATIONS, readGlb } from '../scripts/validate-hand3d.mjs';
+import { checkFrameHtml, checkGlb, checkMainHtml, checkPicture, GLB_EXPECTATIONS, PICTURE_SIZES, readGlb, readWebpSize } from '../scripts/validate-hand3d.mjs';
 
 const assetUrl = name => new URL(`../assets/hand3d/${name}`, import.meta.url);
 const RIGHT = 'trumpet_right_hand_web.glb';
@@ -67,11 +67,41 @@ test('GLB validation rejects files the frame could not load offline', async () =
   const draco = withJson(left, json => { json.extensionsRequired = ['KHR_draco_mesh_compression']; });
   assert.match(checkGlb(LEFT, draco).errors.join('\n'), /KHR_draco_mesh_compression/);
 
-  const external = withJson(left, json => { json.images[0].uri = 'https://example.com/a.jpg'; });
+  const external = withJson(left, json => { json.images = [{ uri: 'https://example.com/a.jpg' }]; });
   assert.match(checkGlb(LEFT, external).errors.join('\n'), /images\[0\]가 외부/);
+
+  const embedded = withJson(left, json => { json.images = [{ mimeType: 'image/jpeg', bufferView: 0 }]; });
+  assert.match(checkGlb(LEFT, embedded).errors.join('\n'), /그림 1장이 GLB 안에/, 'pictures are shared files, not copies in each hand');
 
   const fewBones = withJson(left, json => { json.skins[0].joints = json.skins[0].joints.slice(0, 10); });
   assert.match(checkGlb(LEFT, fewBones).errors.join('\n'), /뼈대가 10개/);
+});
+
+test('GLB validation protects what the skin shader reads and the credit of the hand shape', async () => {
+  const right = await readFile(assetUrl(RIGHT));
+
+  const noSkinData = withJson(right, json => { delete json.meshes[0].primitives[0].attributes.COLOR_0; });
+  assert.match(checkGlb(RIGHT, noSkinData).errors.join('\n'), /Skin에 정점 정보 COLOR_0/);
+
+  const noNails = withJson(right, json => { json.meshes[0].primitives.pop(); });
+  assert.match(checkGlb(RIGHT, noNails).errors.join('\n'), /Skin, Nail 두 부분/);
+
+  const lostShape = withJson(right, json => { json.meshes[0].primitives[0].targets.pop(); });
+  assert.match(checkGlb(RIGHT, lostShape).errors.join('\n'), /보정 모양이 2개/);
+
+  const noCredit = withJson(right, json => { delete json.asset.copyright; });
+  assert.match(checkGlb(RIGHT, noCredit).errors.join('\n'), /Momentum Human Rig/);
+});
+
+test('the shared skin pictures are square WebP files of the expected size', async () => {
+  for (const name of Object.keys(PICTURE_SIZES)) {
+    assert.deepEqual(checkPicture(name, await readFile(assetUrl(name))), [], name);
+  }
+  const color = await readFile(assetUrl('skin_color_2k.webp'));
+  assert.deepEqual(readWebpSize(color), { width: 2048, height: 2048 });
+  assert.match(checkPicture('skin_color_2k.webp', color, 1024).join(), /2048x2048입니다\(1024x1024 필요\)/);
+  assert.match(checkPicture('skin_color_2k.webp', Buffer.from('GIF89a, not the picture you are looking for')).join(), /WebP 파일이 아닙니다/);
+  assert.match(checkPicture('skin_color_2k.webp', Buffer.from('')).join(), /WebP 파일이 아닙니다/);
 });
 
 const goodFrame = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' blob:; img-src 'self' blob: data:; object-src 'none'">

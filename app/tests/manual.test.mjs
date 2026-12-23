@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { HAND3D_MODELS, HAND3D_PICTURES } from '../scripts/build-hand3d.mjs';
 import { NOTES } from '../src/data.js';
 import { midiFor } from '../src/mapping.js';
 import { CHAPTERS } from '../src/manual/chapters.js';
@@ -267,14 +268,23 @@ test('reach(): the on-screen route really selects the note', () => {
   assert.equal(reach(75), 'C5 기반 + ♯/♭ 2번');
 });
 
-test('figure d3-files: the file sizes it quotes match the model files in the repository', () => {
+test('figure d3-files: the file sizes it quotes match the 3D files in the repository', () => {
   const [, , , , caption, draw] = FIGS.get('d3-files');
   const mib = file => statSync(path.join(appDir, 'assets/hand3d', file)).size / 1024 / 1024;
   const svg = draw();
-  assert.ok(svg.includes('3.6 MiB'));
-  assert.ok(Math.abs(mib('trumpet_right_hand_web.glb') - 3.612) < 0.001, `right hand is ${mib('trumpet_right_hand_web.glb').toFixed(3)} MiB`);
-  assert.ok(Math.abs(mib('trumpet_left_hand_web.glb') - 3.582) < 0.001, `left hand is ${mib('trumpet_left_hand_web.glb').toFixed(3)} MiB`);
-  assert.ok(caption.includes('약 7.8 MiB'), 'update caption and chapter 12 together when the 3D payload changes');
+  const right = mib(HAND3D_MODELS[0]);
+  const left = mib(HAND3D_MODELS[1]);
+  const pictures = HAND3D_PICTURES.reduce((sum, name) => sum + mib(name), 0);
+  assert.ok(Math.abs(right - 0.557) < 0.001, `right hand is ${right.toFixed(3)} MiB`);
+  assert.ok(Math.abs(left - 0.480) < 0.001, `left hand is ${left.toFixed(3)} MiB`);
+  assert.ok(Math.abs(pictures - 0.883) < 0.001, `the pictures are ${pictures.toFixed(3)} MiB`);
+  for (const label of ['0.6 MiB', '0.5 MiB', '0.9 MiB', '피부 그림 5장']) assert.ok(svg.includes(label), label);
+  assert.equal(HAND3D_PICTURES.length, 5);
+  // hand3d.html, hand3d.js, two models and the pictures; the script is about 0.62 MiB.
+  const files = 2 + HAND3D_MODELS.length + HAND3D_PICTURES.length;
+  const total = (right + left + pictures + 0.623).toFixed(1);
+  assert.ok(caption.includes(`파일 ${files}개`) && caption.includes(`약 ${total} MiB`), 'update caption and chapter 12 together when the 3D payload changes');
+  assert.ok(svg.includes(`${files}개 · 합계 약 ${total} MiB`));
 });
 
 test('manual sources stay offline-safe and keep ids out of the shared id space', () => {
